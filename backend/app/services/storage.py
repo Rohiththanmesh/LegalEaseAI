@@ -8,10 +8,6 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-import boto3
-from botocore.client import Config
-from botocore.exceptions import ClientError
-
 from app.core.config import get_settings
 from app.core.security import decrypt_bytes_envelope, encrypt_bytes_envelope
 
@@ -38,24 +34,53 @@ class BaseStorageService:
         )
         return {"path": path, "expires_at": expires, "ttl_seconds": ttl}
 
+    def ensure_bucket(self) -> None:
+        raise NotImplementedError
+
+    def put_encrypted(
+        self,
+        key: str,
+        plaintext: bytes,
+        content_type: str = "application/octet-stream",
+    ) -> str:
+        raise NotImplementedError
+
+    def get_decrypted(self, key: str, wrapped_dek: str) -> bytes:
+        raise NotImplementedError
+
+    def delete_object(self, key: str) -> None:
+        raise NotImplementedError
+
 
 class StorageService(BaseStorageService):
     """S3-compatible object storage with AES-256-GCM envelope encryption at rest."""
 
     def __init__(self) -> None:
+        try:
+            import boto3
+            from botocore.client import Config
+        except ImportError as exc:
+            raise RuntimeError(
+                "boto3 is required for STORAGE_BACKEND=s3. Install optional extra '.[s3]' "
+                "or set STORAGE_BACKEND=local."
+            ) from exc
+
         self.settings = get_settings()
         self.bucket = self.settings.s3_bucket_name
-        self._client = boto3.client(
-            "s3",
-            endpoint_url=self.settings.s3_endpoint_url or None,
-            aws_access_key_id=self.settings.s3_access_key,
-            aws_secret_access_key=self.settings.s3_secret_key,
-            region_name=self.settings.s3_region,
-            use_ssl=self.settings.s3_use_ssl,
-            config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
-        )
+        kwargs: dict[str, Any] = {
+            "aws_access_key_id": self.settings.s3_access_key,
+            "aws_secret_access_key": self.settings.s3_secret_key,
+            "region_name": self.settings.s3_region,
+            "use_ssl": self.settings.s3_use_ssl,
+            "config": Config(signature_version="s3v4", s3={"addressing_style": "path"}),
+        }
+        if self.settings.s3_endpoint_url:
+            kwargs["endpoint_url"] = self.settings.s3_endpoint_url
+        self._client = boto3.client("s3", **kwargs)
 
     def ensure_bucket(self) -> None:
+        from botocore.exceptions import ClientError
+
         try:
             self._client.head_bucket(Bucket=self.bucket)
         except ClientError:
@@ -83,34 +108,19 @@ class StorageService(BaseStorageService):
         return decrypt_bytes_envelope(ciphertext, wrapped_dek)
 
     def delete_object(self, key: str) -> None:
+        from botocore.exceptions import ClientError
+
         try:
             self._client.delete_object(Bucket=self.bucket, Key=key)
         except ClientError as exc:
             logger.warning("Failed to delete S3 object %s: %s", key, exc)
 
-    def create_s3_presigned_url(self, key: str, expires_in: int | None = None) -> str:
-        ttl = expires_in or self.settings.presigned_url_expire_seconds
-        public_client = boto3.client(
-            "s3",
-            endpoint_url=self.settings.s3_public_endpoint_url or self.settings.s3_endpoint_url or None,
-            aws_access_key_id=self.settings.s3_access_key,
-            aws_secret_access_key=self.settings.s3_secret_key,
-            region_name=self.settings.s3_region,
-            use_ssl=self.settings.s3_use_ssl,
-            config=Config(signature_version="s3v4", s3={"addressing_style": "path"}),
-        )
-        return public_client.generate_presigned_url(
-            "get_object",
-            Params={"Bucket": self.bucket, "Key": key},
-            ExpiresIn=ttl,
-        )
-
 
 class LocalEncryptedStorageService(BaseStorageService):
-    """Encrypted local filesystem backend for running without MinIO/Docker."""
+    """Encrypted local filesystem backend (/tmp on Vercel, ./local_storage in local dev)."""
 
     def __init__(self, base_dir: str | None = None) -> None:
-        raw_dir = base_dir or get_settings().effective_local_storage_dir
+        raw_dir = base_dir or get_settings().local_storage_dir
         self.base_dir = Path(raw_dir).resolve()
         self.base_dir.mkdir(parents=True, exist_ok=True)
 
@@ -166,5 +176,5 @@ def verify_file_signature(
 def get_storage_service() -> BaseStorageService:
     settings = get_settings()
     if settings.storage_backend == "local" or settings.dev_local_mode:
-        return LocalEncryptedStorageService(settings.effective_local_storage_dir)
+        return LocalEncryptedStorageService(settings.local_storage_dir)
     return StorageService()

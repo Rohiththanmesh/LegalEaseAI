@@ -34,7 +34,7 @@ WORKDIR /app
 COPY backend/pyproject.toml /app/pyproject.toml
 RUN mkdir -p /app/app && touch /app/app/__init__.py && \
     pip install --upgrade pip && \
-    pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[dev]"
+    pip install --extra-index-url https://download.pytorch.org/whl/cpu -e ".[full,dev]"
 
 # Non-root user for security
 RUN groupadd -r appgroup && useradd -r -g appgroup -m appuser

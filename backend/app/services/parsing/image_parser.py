@@ -2,8 +2,6 @@ from __future__ import annotations
 
 import io
 
-from PIL import Image, ImageSequence
-
 from app.core.config import get_settings
 from app.services.ocr.factory import get_ocr_provider
 from app.services.parsing.text_clean import clean_text, is_likely_heading
@@ -12,6 +10,14 @@ from app.services.parsing.types import ParsedDocument, ParsedPage
 
 def parse_image(image_bytes: bytes, language: str | None = None) -> ParsedDocument:
     """OCR PNG/JPG/TIFF (including multi-page TIFF) and wrap into a preview PDF."""
+    try:
+        from PIL import Image, ImageSequence
+    except ImportError as exc:
+        raise RuntimeError(
+            "Image OCR requires optional extra 'legalease-backend[ocr]' (Pillow/Tesseract). "
+            "Upload digital PDF, DOCX, or TXT files on the slim serverless deployment."
+        ) from exc
+
     settings = get_settings()
     lang = language or settings.ocr_language
     threshold = settings.ocr_low_confidence_threshold

@@ -1,0 +1,26 @@
+# Slim Vercel-compatible requirements (~110-130 MB unzipped — well below Vercel's 500 MB limit)
+fastapi>=0.115.0
+uvicorn[standard]>=0.30.0
+pydantic>=2.9.0
+pydantic-settings>=2.5.0
+email-validator>=2.2.0
+python-multipart>=0.0.12
+sqlalchemy[asyncio]>=2.0.35
+asyncpg>=0.29.0
+psycopg2-binary>=2.9.9
+alembic>=1.13.3
+pgvector>=0.3.5
+cryptography>=43.0.0
+PyJWT>=2.9.0
+pwdlib[argon2]>=0.2.1
+httpx>=0.27.2
+google-auth>=2.35.0
+requests>=2.32.3
+slowapi>=0.1.9
+pypdf>=5.0.0
+reportlab>=4.2.0
+python-docx>=1.1.2
+charset-normalizer>=3.3.2
+google-genai>=1.0.0
+python-dateutil>=2.9.0
+icalendar>=5.0.13

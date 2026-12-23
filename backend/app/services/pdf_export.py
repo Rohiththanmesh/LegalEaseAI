@@ -146,8 +146,11 @@ def render_document_summary_pdf(
 
         return HTML(string=html_doc).write_pdf()
     except Exception:
-        # Native Windows fallback when GTK/Pango native libraries are absent
-        from app.services.parsing.pdf_preview import _render_with_pymupdf
+        # Pure-Python ReportLab (Vercel) or PyMuPDF fallback when GTK/Pango libs are absent
+        from app.services.parsing.pdf_preview import (
+            _render_with_pymupdf,
+            _render_with_reportlab,
+        )
 
         blocks: list[tuple[str, bool]] = [
             (f"Document: {doc.filename} | Pages: {doc.page_count} | Generated: {generated_at}", False),
@@ -155,6 +158,27 @@ def render_document_summary_pdf(
             ("Executive Summary", True),
             (str(summary.get("executive_summary") or "Executive summary not yet generated."), False),
         ]
+        if summary.get("key_risks"):
+            blocks.append(("Key Risks", True))
+            for r in summary["key_risks"]:
+                blocks.append((f"- {r}", False))
+        if fields:
+            blocks.append(("Extracted Key Terms", True))
+            for label, key in [
+                ("Document Type", "document_type"),
+                ("Parties", "parties"),
+                ("Effective Date", "effective_date"),
+                ("End Date", "end_date"),
+                ("Amounts / Fees", "amounts"),
+                ("Notice Periods", "notice_periods"),
+                ("Penalties", "penalties"),
+                ("Governing Law", "governing_law"),
+            ]:
+                val = fields.get(key)
+                if not val:
+                    continue
+                rendered = ", ".join(str(x) for x in val) if isinstance(val, list) else str(val)
+                blocks.append((f"{label}: {rendered}", False))
         if deadlines:
             blocks.append(("Deadlines & Obligations", True))
             for dl in deadlines:
@@ -166,4 +190,5 @@ def render_document_summary_pdf(
                 label = f"{cl.clause_number + ' ' if cl.clause_number else ''}{cl.heading or cl.tag.value} ({cl.tag.value}, p.{cl.page_start})"
                 blocks.append((label, True))
                 blocks.append((cl.simple_explanation or cl.original_text[:400], False))
-        return _render_with_pymupdf(f"LegalEaseAI Summary - {doc.filename}", blocks) or b""
+        title = f"LegalEaseAI Summary - {doc.filename}"
+        return _render_with_reportlab(title, blocks) or _render_with_pymupdf(title, blocks) or b""

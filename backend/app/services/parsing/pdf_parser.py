@@ -5,22 +5,17 @@ import logging
 import statistics
 from typing import Any
 
-import fitz  # PyMuPDF
-import pdfplumber
-
 from app.core.config import get_settings
 from app.services.ocr.factory import get_ocr_provider
-from app.services.ocr.tesseract import TesseractOCRProvider
 from app.services.parsing.text_clean import clean_text, is_likely_heading
 from app.services.parsing.types import ParsedDocument, ParsedPage
 
 logger = logging.getLogger(__name__)
 
-# Minimum alphanumeric characters on a page before treating it as scanned / needing OCR
 MIN_DIGITAL_TEXT_CHARS = 40
 
 
-def _extract_digital_spans(page: fitz.Page) -> tuple[str, list[dict[str, Any]]]:
+def _extract_digital_spans_pymupdf(page: Any) -> tuple[str, list[dict[str, Any]]]:
     """Extract normalized text spans with bounding boxes and heading flags via PyMuPDF."""
     width = float(page.rect.width) or 612.0
     height = float(page.rect.height) or 792.0
@@ -30,7 +25,7 @@ def _extract_digital_spans(page: fitz.Page) -> tuple[str, list[dict[str, Any]]]:
     line_records: list[dict[str, Any]] = []
 
     for block_idx, block in enumerate(raw_dict.get("blocks", [])):
-        if block.get("type") != 0:  # text blocks only
+        if block.get("type") != 0:
             continue
         for line_idx, line in enumerate(block.get("lines", [])):
             parts: list[str] = []
@@ -100,8 +95,9 @@ def _extract_digital_spans(page: fitz.Page) -> tuple[str, list[dict[str, Any]]]:
 
 
 def _extract_tables_fallback(pdf_bytes: bytes, page_index: int) -> str:
-    """Use pdfplumber to append structured table text if PyMuPDF yielded sparse text."""
     try:
+        import pdfplumber
+
         with pdfplumber.open(io.BytesIO(pdf_bytes)) as pdf:
             if page_index >= len(pdf.pages):
                 return ""
@@ -115,12 +111,80 @@ def _extract_tables_fallback(pdf_bytes: bytes, page_index: int) -> str:
                         rows_out.append(" | ".join(cleaned))
             return clean_text("\n".join(rows_out))
     except Exception as exc:
-        logger.debug("pdfplumber table fallback failed on page %d: %s", page_index + 1, exc)
+        logger.debug("pdfplumber table fallback unavailable/failed on page %d: %s", page_index + 1, exc)
         return ""
 
 
+def _parse_pdf_pypdf(pdf_bytes: bytes) -> ParsedDocument:
+    """Pure-Python lightweight PDF parser used on Vercel serverless (no PyMuPDF/OCR binaries)."""
+    from pypdf import PdfReader
+
+    reader = PdfReader(io.BytesIO(pdf_bytes))
+    parsed_pages: list[ParsedPage] = []
+    low_confidence_pages: list[int] = []
+
+    for idx, page in enumerate(reader.pages):
+        page_num = idx + 1
+        media = page.mediabox
+        width = float(media.width) or 612.0
+        height = float(media.height) or 792.0
+        raw_text = clean_text(page.extract_text() or "")
+        alpha_count = sum(1 for ch in raw_text if ch.isalnum())
+
+        lines = [ln.strip() for ln in raw_text.split("\n") if ln.strip()]
+        total = max(len(lines), 1)
+        spans: list[dict[str, Any]] = []
+        for l_idx, ln in enumerate(lines):
+            y0 = 0.06 + (l_idx / total) * 0.88
+            spans.append(
+                {
+                    "text": ln,
+                    "x0": 0.06,
+                    "y0": round(y0, 5),
+                    "x1": 0.94,
+                    "y1": round(min(0.96, y0 + (0.85 / total)), 5),
+                    "block": l_idx,
+                    "line": 0,
+                    "confidence": 100.0 if alpha_count >= MIN_DIGITAL_TEXT_CHARS else 0.0,
+                    "is_heading": is_likely_heading(ln),
+                }
+            )
+
+        is_low = alpha_count < MIN_DIGITAL_TEXT_CHARS
+        if is_low:
+            low_confidence_pages.append(page_num)
+
+        parsed_pages.append(
+            ParsedPage(
+                page_number=page_num,
+                width=width,
+                height=height,
+                text=raw_text,
+                is_ocr=False,
+                ocr_confidence=0.0 if is_low else None,
+                is_low_confidence=is_low,
+                spans=spans,
+            )
+        )
+
+    return ParsedDocument(
+        pages=parsed_pages,
+        is_scanned=bool(low_confidence_pages),
+        ocr_provider_used=None,
+        ocr_confidence=None,
+        low_confidence_pages=low_confidence_pages,
+        rendered_pdf_bytes=None,
+    )
+
+
 def parse_pdf(pdf_bytes: bytes, language: str | None = None) -> ParsedDocument:
-    """Parse digital PDFs directly; OCR scanned pages via pluggable OCRProvider."""
+    """Parse digital PDFs directly (PyMuPDF if installed, else pure-Python pypdf)."""
+    try:
+        import fitz  # PyMuPDF
+    except ImportError:
+        logger.info("PyMuPDF not installed; using lightweight pure-Python pypdf parser.")
+        return _parse_pdf_pypdf(pdf_bytes)
+
     settings = get_settings()
     lang = language or settings.ocr_language
     threshold = settings.ocr_low_confidence_threshold
@@ -135,7 +199,7 @@ def parse_pdf(pdf_bytes: bytes, language: str | None = None) -> ParsedDocument:
             page_num = idx + 1
             width = float(page.rect.width) or 612.0
             height = float(page.rect.height) or 792.0
-            text, spans = _extract_digital_spans(page)
+            text, spans = _extract_digital_spans_pymupdf(page)
             alpha_count = sum(1 for ch in text if ch.isalnum())
 
             if alpha_count >= MIN_DIGITAL_TEXT_CHARS:
@@ -153,7 +217,6 @@ def parse_pdf(pdf_bytes: bytes, language: str | None = None) -> ParsedDocument:
                 )
                 continue
 
-            # Try pdfplumber before invoking OCR in case text lives inside tables/forms
             plumber_text = _extract_tables_fallback(pdf_bytes, idx)
             if sum(1 for ch in plumber_text if ch.isalnum()) >= MIN_DIGITAL_TEXT_CHARS:
                 parsed_pages.append(
@@ -170,7 +233,6 @@ def parse_pdf(pdf_bytes: bytes, language: str | None = None) -> ParsedDocument:
                 )
                 continue
 
-            # Page is scanned or image-based -> render at configured DPI and OCR
             if ocr_provider is None:
                 ocr_provider = get_ocr_provider()
             zoom = settings.ocr_dpi / 72.0
@@ -206,9 +268,11 @@ def parse_pdf(pdf_bytes: bytes, language: str | None = None) -> ParsedDocument:
 
     is_scanned = ocr_pages_count > 0
     rendered_pdf_bytes: bytes | None = None
-    if is_scanned and ocr_provider is not None and isinstance(ocr_provider, TesseractOCRProvider):
-        # Embed selectable text layer so the viewer PDF matches OCR text
-        rendered_pdf_bytes = ocr_provider.make_searchable_pdf(pdf_bytes, language=lang)
+    if is_scanned and ocr_provider is not None and ocr_provider.name == "tesseract":
+        from app.services.ocr.tesseract import TesseractOCRProvider
+
+        if isinstance(ocr_provider, TesseractOCRProvider):
+            rendered_pdf_bytes = ocr_provider.make_searchable_pdf(pdf_bytes, language=lang)
 
     avg_ocr_conf = (
         round(sum(ocr_confidences) / len(ocr_confidences), 2) if ocr_confidences else None

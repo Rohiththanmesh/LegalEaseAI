@@ -7,6 +7,9 @@ name = "legalease-backend"
 version = "0.1.0"
 description = "LegalEaseAI FastAPI backend for contract parsing, OCR, clause analysis, and cited RAG Q&A"
 requires-python = ">=3.11"
+# Slim core dependencies sized well under Vercel's 250/500 MB Python serverless limit.
+# Heavy OCR, WeasyPrint, Celery/Redis, OpenAI/Anthropic, and local ML live in optional extras
+# installed automatically by infra/docker/backend.Dockerfile (.[full,dev]).
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn[standard]>=0.30.0",
@@ -19,9 +22,6 @@ dependencies = [
     "psycopg2-binary>=2.9.9",
     "alembic>=1.13.3",
     "pgvector>=0.3.5",
-    "redis>=5.1.0",
-    "celery>=5.4.0",
-    "boto3>=1.35.0",
     "cryptography>=43.0.0",
     "PyJWT>=2.9.0",
     "pwdlib[argon2]>=0.2.1",
@@ -29,29 +29,47 @@ dependencies = [
     "google-auth>=2.35.0",
     "requests>=2.32.3",
     "slowapi>=0.1.9",
-    "pymupdf>=1.24.10",
-    "pdfplumber>=0.11.4",
+    "pypdf>=5.0.0",
+    "reportlab>=4.2.0",
     "python-docx>=1.1.2",
-    "pillow>=10.4.0",
-    "pytesseract>=0.3.13",
-    "ocrmypdf>=16.5.0",
     "charset-normalizer>=3.3.2",
-    "python-magic>=0.4.27",
     "google-genai>=1.0.0",
-    "openai>=1.51.0",
-    "anthropic>=0.36.0",
     "python-dateutil>=2.9.0",
     "icalendar>=5.0.13",
-    "weasyprint>=62.3",
 ]
 
 [project.optional-dependencies]
+s3 = [
+    "boto3>=1.35.0",
+]
+ocr = [
+    "pillow>=10.4.0",
+    "pytesseract>=0.3.13",
+    "ocrmypdf>=16.5.0",
+    "pymupdf>=1.24.10",
+    "pdfplumber>=0.11.4",
+    "python-magic>=0.4.27",
+]
+pdf-export = [
+    "weasyprint>=62.3",
+]
+providers = [
+    "openai>=1.51.0",
+    "anthropic>=0.36.0",
+]
+workers = [
+    "redis>=5.1.0",
+    "celery>=5.4.0",
+]
 local-ml = [
     "torch>=2.4.0",
     "sentence-transformers>=3.1.0",
 ]
 cloud-ocr = [
     "azure-ai-documentintelligence>=1.0.0",
+]
+full = [
+    "legalease-backend[s3,ocr,pdf-export,providers,workers]",
 ]
 dev = [
     "pytest>=8.3.0",
