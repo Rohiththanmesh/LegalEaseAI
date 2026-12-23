@@ -26,7 +26,7 @@ def _normalize_postgres_url(url: str, *, async_driver: bool) -> str:
     if not scheme.startswith("postgres"):
         return raw
 
-    new_scheme = "postgresql+asyncpg" if async_driver else "postgresql"
+    new_scheme = "postgresql+asyncpg" if async_driver else "postgresql+psycopg2"
     params = parse_qsl(parsed.query, keep_blank_values=True)
     new_params: list[tuple[str, str]] = []
     for k, v in params:
