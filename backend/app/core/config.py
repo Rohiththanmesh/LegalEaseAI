@@ -1,10 +1,53 @@
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from typing import Literal
+from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+def _normalize_postgres_url(url: str, *, async_driver: bool) -> str:
+    """Normalize postgres:// / postgresql:// URLs for asyncpg or psycopg2."""
+    raw = (url or "").strip()
+    if not raw:
+        return raw
+    if raw.lower().startswith("sqlite"):
+        if async_driver and raw.startswith("sqlite://") and not raw.startswith("sqlite+aiosqlite://"):
+            return raw.replace("sqlite://", "sqlite+aiosqlite://", 1)
+        if not async_driver and raw.startswith("sqlite+aiosqlite://"):
+            return raw.replace("sqlite+aiosqlite://", "sqlite://", 1)
+        return raw
+
+    parsed = urlparse(raw)
+    scheme = parsed.scheme.lower()
+    if not scheme.startswith("postgres"):
+        return raw
+
+    new_scheme = "postgresql+asyncpg" if async_driver else "postgresql"
+    params = parse_qsl(parsed.query, keep_blank_values=True)
+    new_params: list[tuple[str, str]] = []
+    for k, v in params:
+        kl = k.lower()
+        if async_driver:
+            # asyncpg uses ssl= instead of sslmode= and does not accept channel_binding
+            if kl == "channel_binding":
+                continue
+            if kl == "sslmode":
+                mapped = "require" if v.lower() in ("require", "verify-ca", "verify-full") else v
+                new_params.append(("ssl", mapped))
+                continue
+        else:
+            if kl == "ssl":
+                new_params.append(("sslmode", v))
+                continue
+        new_params.append((k, v))
+
+    return urlunparse(
+        (new_scheme, parsed.netloc, parsed.path, parsed.params, urlencode(new_params), parsed.fragment)
+    )
 
 
 class Settings(BaseSettings):
@@ -24,7 +67,9 @@ class Settings(BaseSettings):
     dev_local_mode: bool = False
     storage_backend: Literal["s3", "local"] = "s3"
     local_storage_dir: str = "./local_storage"
-    task_runner: Literal["celery", "inline"] = "celery"
+    task_runner: Literal["celery", "inline", "sync"] = "celery"
+    auto_init_db: bool = False
+    cron_secret: str = ""
 
     # Auth & Encryption
     jwt_secret_key: str = Field(default="dev-only-insecure-secret-change-me")
@@ -135,8 +180,70 @@ class Settings(BaseSettings):
         return self.max_upload_size_mb * 1024 * 1024
 
     @property
+    def is_vercel(self) -> bool:
+        return bool(os.environ.get("VERCEL"))
+
+    @property
+    def _raw_database_url(self) -> str:
+        default_pg = "postgresql+asyncpg://legalease:legalease_dev_password@postgres:5432/legalease"
+        if self.database_url != default_pg:
+            return self.database_url
+        # Support Vercel Postgres / Neon / Supabase env var fallbacks
+        return (
+            os.environ.get("POSTGRES_URL")
+            or os.environ.get("POSTGRES_URL_NON_POOLING")
+            or self.database_url
+        )
+
+    @property
+    def effective_async_database_url(self) -> str:
+        return _normalize_postgres_url(self._raw_database_url, async_driver=True)
+
+    @property
+    def effective_sync_database_url(self) -> str:
+        default_sync = "postgresql://legalease:legalease_dev_password@postgres:5432/legalease"
+        if self.database_sync_url != default_sync:
+            return _normalize_postgres_url(self.database_sync_url, async_driver=False)
+        return _normalize_postgres_url(self._raw_database_url, async_driver=False)
+
+    @property
+    def has_real_redis(self) -> bool:
+        url = (self.redis_url or "").strip().lower()
+        if not url:
+            return False
+        if self.is_vercel and url.startswith("redis://redis:"):
+            return False
+        return True
+
+    @property
+    def has_real_celery_broker(self) -> bool:
+        url = (self.celery_broker_url or "").strip().lower()
+        if not url:
+            return False
+        if self.is_vercel and url.startswith("redis://redis:"):
+            return False
+        return True
+
+    @property
+    def effective_task_runner(self) -> Literal["celery", "inline", "sync"]:
+        if self.task_runner == "sync":
+            return "sync"
+        if self.is_vercel and not self.has_real_celery_broker:
+            return "sync"
+        if self.task_runner == "inline" or self.dev_local_mode:
+            # Daemon threads are frozen after HTTP response in Vercel serverless functions
+            return "sync" if self.is_vercel else "inline"
+        return "celery"
+
+    @property
+    def effective_local_storage_dir(self) -> str:
+        if self.is_vercel and self.local_storage_dir == "./local_storage":
+            return "/tmp/legalease_storage"
+        return self.local_storage_dir
+
+    @property
     def is_sqlite(self) -> bool:
-        return self.database_url.lower().startswith("sqlite")
+        return self.effective_async_database_url.lower().startswith("sqlite")
 
 
 @lru_cache

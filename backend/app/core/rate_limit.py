@@ -7,7 +7,12 @@ from app.core.config import get_settings
 
 settings = get_settings()
 
-use_memory = settings.app_env == "test" or settings.dev_local_mode or settings.task_runner == "inline"
+use_memory = (
+    settings.app_env == "test"
+    or settings.dev_local_mode
+    or settings.effective_task_runner in ("inline", "sync")
+    or not settings.has_real_redis
+)
 
 limiter = Limiter(
     key_func=get_remote_address,

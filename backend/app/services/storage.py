@@ -47,7 +47,7 @@ class StorageService(BaseStorageService):
         self.bucket = self.settings.s3_bucket_name
         self._client = boto3.client(
             "s3",
-            endpoint_url=self.settings.s3_endpoint_url,
+            endpoint_url=self.settings.s3_endpoint_url or None,
             aws_access_key_id=self.settings.s3_access_key,
             aws_secret_access_key=self.settings.s3_secret_key,
             region_name=self.settings.s3_region,
@@ -92,7 +92,7 @@ class StorageService(BaseStorageService):
         ttl = expires_in or self.settings.presigned_url_expire_seconds
         public_client = boto3.client(
             "s3",
-            endpoint_url=self.settings.s3_public_endpoint_url,
+            endpoint_url=self.settings.s3_public_endpoint_url or self.settings.s3_endpoint_url or None,
             aws_access_key_id=self.settings.s3_access_key,
             aws_secret_access_key=self.settings.s3_secret_key,
             region_name=self.settings.s3_region,
@@ -110,7 +110,7 @@ class LocalEncryptedStorageService(BaseStorageService):
     """Encrypted local filesystem backend for running without MinIO/Docker."""
 
     def __init__(self, base_dir: str | None = None) -> None:
-        raw_dir = base_dir or get_settings().local_storage_dir
+        raw_dir = base_dir or get_settings().effective_local_storage_dir
         self.base_dir = Path(raw_dir).resolve()
         self.base_dir.mkdir(parents=True, exist_ok=True)
 
@@ -166,5 +166,5 @@ def verify_file_signature(
 def get_storage_service() -> BaseStorageService:
     settings = get_settings()
     if settings.storage_backend == "local" or settings.dev_local_mode:
-        return LocalEncryptedStorageService(settings.local_storage_dir)
+        return LocalEncryptedStorageService(settings.effective_local_storage_dir)
     return StorageService()

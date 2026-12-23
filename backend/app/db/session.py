@@ -5,10 +5,13 @@ from collections.abc import AsyncGenerator
 from sqlalchemy import create_engine, event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import Session, sessionmaker
+from sqlalchemy.pool import NullPool
 
 from app.core.config import get_settings
 
 settings = get_settings()
+async_db_url = settings.effective_async_database_url
+sync_db_url = settings.effective_sync_database_url
 
 
 def _configure_sqlite_pragma(dbapi_conn, _connection_record) -> None:
@@ -21,27 +24,41 @@ def _configure_sqlite_pragma(dbapi_conn, _connection_record) -> None:
 
 if settings.is_sqlite:
     async_engine = create_async_engine(
-        settings.database_url,
+        async_db_url,
         echo=False,
         connect_args={"check_same_thread": False, "timeout": 30},
     )
     sync_engine = create_engine(
-        settings.database_sync_url,
+        sync_db_url,
         echo=False,
         connect_args={"check_same_thread": False, "timeout": 30},
     )
     event.listen(sync_engine, "connect", _configure_sqlite_pragma)
     event.listen(async_engine.sync_engine, "connect", _configure_sqlite_pragma)
+elif settings.is_vercel:
+    # Serverless functions should avoid holding large persistent pools across invocations
+    async_engine = create_async_engine(
+        async_db_url,
+        echo=False,
+        poolclass=NullPool,
+        pool_pre_ping=True,
+    )
+    sync_engine = create_engine(
+        sync_db_url,
+        echo=False,
+        poolclass=NullPool,
+        pool_pre_ping=True,
+    )
 else:
     async_engine = create_async_engine(
-        settings.database_url,
+        async_db_url,
         echo=False,
         pool_pre_ping=True,
         pool_size=10,
         max_overflow=20,
     )
     sync_engine = create_engine(
-        settings.database_sync_url,
+        sync_db_url,
         echo=False,
         pool_pre_ping=True,
         pool_size=5,

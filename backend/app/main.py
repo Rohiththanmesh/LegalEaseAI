@@ -8,6 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from slowapi.errors import RateLimitExceeded
 from slowapi.middleware import SlowAPIMiddleware
+from sqlalchemy import text
 
 from app.api.v1.router import api_router
 from app.core.config import get_settings
@@ -32,20 +33,34 @@ async def lifespan(app: FastAPI):
         settings.dev_local_mode,
         "sqlite" if settings.is_sqlite else "postgres",
         settings.storage_backend,
-        settings.task_runner,
+        settings.effective_task_runner,
     )
     if settings.app_env.lower() == "production":
         insecure = []
-        if "change-me" in settings.jwt_secret_key or "replace-with" in settings.jwt_secret_key or "local-dev" in settings.jwt_secret_key:
+        if (
+            "change-me" in settings.jwt_secret_key
+            or "replace-with" in settings.jwt_secret_key
+            or "local-dev" in settings.jwt_secret_key
+        ):
             insecure.append("JWT_SECRET_KEY")
-        if settings.encryption_master_key.startswith("MDEyMzQ1") or "REPLACE_WITH" in settings.encryption_master_key:
+        if (
+            settings.encryption_master_key.startswith("MDEyMzQ1")
+            or "REPLACE_WITH" in settings.encryption_master_key
+        ):
             insecure.append("ENCRYPTION_MASTER_KEY")
         if insecure:
             raise RuntimeError(
                 f"Refusing to start in production with insecure default secret(s): {', '.join(insecure)}"
             )
-    if settings.is_sqlite or settings.dev_local_mode:
-        Base.metadata.create_all(bind=sync_engine)
+    if settings.is_sqlite or settings.dev_local_mode or settings.auto_init_db:
+        try:
+            if not settings.is_sqlite:
+                with sync_engine.begin() as conn:
+                    conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
+                    conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm;"))
+            Base.metadata.create_all(bind=sync_engine)
+        except Exception as exc:
+            logger.warning("Database auto-init check deferred: %s", exc)
     try:
         get_storage_service().ensure_bucket()
     except Exception as exc:

@@ -1,7 +1,22 @@
-const API_BASE =
-  typeof window === "undefined"
-    ? process.env.INTERNAL_BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000"
-    : process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+function getServerBackendBase(): string {
+  return (
+    process.env.BACKEND_URL ||
+    process.env.INTERNAL_BACKEND_URL ||
+    process.env.NEXT_PUBLIC_API_URL ||
+    "http://127.0.0.1:8000"
+  );
+}
+
+export function getPublicApiBase(): string {
+  return (process.env.NEXT_PUBLIC_API_URL || "").replace(/\/+$/, "");
+}
+
+export function serverApiUrl(path: string): string {
+  const normalizedPath = path.startsWith("/") ? path.slice(1) : path;
+  const base = getServerBackendBase();
+  const baseWithSlash = base.endsWith("/") ? base : `${base}/`;
+  return new URL(normalizedPath, baseWithSlash).toString();
+}
 
 export class ApiError extends Error {
   status: number;
@@ -12,7 +27,11 @@ export class ApiError extends Error {
 }
 
 export function apiUrl(path: string): string {
-  return `${API_BASE}${path.startsWith("/") ? path : `/${path}`}`;
+  const normalizedPath = path.startsWith("/") ? path : `/${path}`;
+  if (typeof window === "undefined") {
+    return serverApiUrl(normalizedPath);
+  }
+  return `${getPublicApiBase()}${normalizedPath}`;
 }
 
 export async function apiFetch<T>(

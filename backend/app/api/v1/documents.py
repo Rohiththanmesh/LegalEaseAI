@@ -27,7 +27,7 @@ from app.schemas.phase1 import (
 from app.services.malware import get_malware_scanner
 from app.services.storage import get_storage_service, verify_file_signature
 from app.services.validation import validate_upload
-from app.workers.dispatcher import dispatch_ingest
+from app.workers.dispatcher import dispatch_ingest_async
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/documents", tags=["Documents"])
@@ -143,9 +143,8 @@ async def upload_documents(
                 )
             )
             await db.commit()
+            await dispatch_ingest_async(str(doc.id))
             await db.refresh(doc)
-
-            dispatch_ingest(str(doc.id))
             results.append(
                 UploadResultItem(
                     document=DocumentOut.model_validate(doc),
@@ -276,8 +275,8 @@ async def reprocess_document(
     doc.status_message = "Re-queued for processing"
     doc.error_detail = None
     await db.commit()
+    await dispatch_ingest_async(str(doc.id))
     await db.refresh(doc)
-    dispatch_ingest(str(doc.id))
     return DocumentStatusOut.model_validate(doc)
 
 
