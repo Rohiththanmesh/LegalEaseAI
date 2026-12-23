@@ -1,0 +1,36 @@
+# Environment & Secrets
+.env
+.env.*
+!.env.example
+!.env.local.example
+*.pem
+*.key
+
+# Local dev database & encrypted uploads
+*.db
+*.db-wal
+*.db-shm
+local_storage/
+backend/local_storage/
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+coverage/
+*.tsbuildinfo
+
+# OS / Editors
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

@@ -1,0 +1,22 @@
+SAAS MASTER SERVICES AGREEMENT
+
+1. Parties
+This SaaS Master Services Agreement is entered into on February 1, 2027, between CloudLedger Inc. ("Provider") and Beacon Retail Ltd. ("Customer").
+
+2. Fees and Payment
+Customer shall pay an annual subscription fee of USD 12,000, payable in advance within 30 days after invoice date. Overdue invoices incur a late fee of 1.5% per month (or the maximum permitted by law, if lower).
+
+3. Term and Renewal
+The Initial Term begins on February 1, 2027 and continues for 12 months. This Agreement automatically renews for successive 12-month renewal terms unless either party gives written notice at least 60 days prior to expiration.
+
+4. Limitation of Liability
+Except for indemnification under Section 5, neither party's aggregate liability under this Agreement shall exceed the total fees paid by Customer during the 12 months preceding the claim.
+
+5. Indemnification
+Provider shall defend and indemnify Customer against third-party claims alleging that the Service infringes a valid patent or copyright.
+
+6. Dispute Resolution
+Any dispute arising out of this Agreement shall be resolved by binding arbitration administered by the American Arbitration Association in New York, New York.
+
+7. Non-Compete
+For 12 months after termination, Customer shall not develop or sell a directly competing cloud ledger product in North America.

@@ -1,0 +1,98 @@
+[
+  {
+    "id": "nda_1",
+    "contract": "sample_nda.txt",
+    "question": "How much notice is required to terminate the NDA?",
+    "answerable": true,
+    "expected_keywords": ["30 days", "written notice", "terminate"],
+    "expected_clause_number": "4"
+  },
+  {
+    "id": "nda_2",
+    "contract": "sample_nda.txt",
+    "question": "Which state's law governs the NDA?",
+    "answerable": true,
+    "expected_keywords": ["Delaware"],
+    "expected_clause_number": "6"
+  },
+  {
+    "id": "nda_3",
+    "contract": "sample_nda.txt",
+    "question": "How long do confidentiality obligations survive after termination?",
+    "answerable": true,
+    "expected_keywords": ["three (3) years", "survive"],
+    "expected_clause_number": "3"
+  },
+  {
+    "id": "nda_unanswerable",
+    "contract": "sample_nda.txt",
+    "question": "What is the monthly penalty fee for late invoice payments?",
+    "answerable": false,
+    "expected_keywords": [],
+    "expected_clause_number": null
+  },
+  {
+    "id": "saas_1",
+    "contract": "sample_saas_msa.txt",
+    "question": "What is the annual subscription fee?",
+    "answerable": true,
+    "expected_keywords": ["12,000", "annually", "annual"],
+    "expected_clause_number": "2"
+  },
+  {
+    "id": "saas_2",
+    "contract": "sample_saas_msa.txt",
+    "question": "How many days prior notice is needed to stop auto-renewal?",
+    "answerable": true,
+    "expected_keywords": ["60 days", "prior to expiration"],
+    "expected_clause_number": "3"
+  },
+  {
+    "id": "saas_3",
+    "contract": "sample_saas_msa.txt",
+    "question": "What is the late fee percentage on overdue invoices?",
+    "answerable": true,
+    "expected_keywords": ["1.5%"],
+    "expected_clause_number": "2"
+  },
+  {
+    "id": "saas_unanswerable",
+    "contract": "sample_saas_msa.txt",
+    "question": "What is the SLA uptime percentage guarantee?",
+    "answerable": false,
+    "expected_keywords": [],
+    "expected_clause_number": null
+  },
+  {
+    "id": "lease_1",
+    "contract": "sample_lease.txt",
+    "question": "How much is the monthly rent?",
+    "answerable": true,
+    "expected_keywords": ["$2,400", "2,400"],
+    "expected_clause_number": "2"
+  },
+  {
+    "id": "lease_2",
+    "contract": "sample_lease.txt",
+    "question": "When must the landlord return the security deposit?",
+    "answerable": true,
+    "expected_keywords": ["30 days", "vacates"],
+    "expected_clause_number": "3"
+  },
+  {
+    "id": "lease_3",
+    "contract": "sample_lease.txt",
+    "question": "What is the late rent penalty fee?",
+    "answerable": true,
+    "expected_keywords": ["$120", "5 days"],
+    "expected_clause_number": "2"
+  },
+  {
+    "id": "lease_unanswerable",
+    "contract": "sample_lease.txt",
+    "question": "Are pets allowed in the apartment and what is the pet fee?",
+    "answerable": false,
+    "expected_keywords": [],
+    "expected_clause_number": null
+  }
+]
