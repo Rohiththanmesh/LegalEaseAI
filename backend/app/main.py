@@ -14,6 +14,7 @@ from app.core.config import get_settings
 from app.core.logging import configure_logging
 from app.core.rate_limit import limiter
 from app.db import models  # noqa: F401 - register models before create_all
+from sqlalchemy import text
 from app.db.base import Base
 from app.db.session import sync_engine
 from app.services.storage import get_storage_service
@@ -32,10 +33,17 @@ async def lifespan(app: FastAPI):
         settings.dev_local_mode,
         "sqlite" if settings.is_sqlite else "postgres",
         settings.storage_backend,
-        settings.task_runner,
+        settings.effective_task_runner,
     )
-    if settings.is_sqlite or settings.dev_local_mode:
-        Base.metadata.create_all(bind=sync_engine)
+    if settings.is_sqlite or settings.dev_local_mode or settings.auto_init_db:
+        try:
+            if not settings.is_sqlite:
+                with sync_engine.begin() as conn:
+                    conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector;"))
+                    conn.execute(text("CREATE EXTENSION IF NOT EXISTS pg_trgm;"))
+            Base.metadata.create_all(bind=sync_engine)
+        except Exception as exc:
+            logger.warning("Database auto-init check deferred: %s", exc)
     try:
         get_storage_service().ensure_bucket()
     except Exception as exc:

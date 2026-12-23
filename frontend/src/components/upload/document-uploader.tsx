@@ -145,14 +145,20 @@ export function DocumentUploader({ accessToken, onUploaded }: DocumentUploaderPr
               key={`${item.filename}-${idx}`}
               className="flex items-center gap-2 rounded-md border px-3 py-2 text-xs"
             >
-              {item.success ? (
+              {item.success && item.document?.status !== "failed" ? (
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" aria-hidden="true" />
               ) : (
                 <AlertCircle className="h-4 w-4 shrink-0 text-red-600" aria-hidden="true" />
               )}
               <span className="truncate font-medium">{item.filename}</span>
               <span className="ml-auto text-muted-foreground">
-                {item.success ? "Queued for OCR / parsing" : item.error}
+                {item.success
+                  ? item.document?.status === "ready"
+                    ? "Ready"
+                    : item.document?.status === "failed"
+                      ? item.document.error_detail || "Processing failed"
+                      : "Queued for OCR / parsing"
+                  : item.error}
               </span>
             </li>
           ))}

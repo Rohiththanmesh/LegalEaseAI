@@ -1,6 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/lib/auth";
-import { ApiError, apiFetch } from "@/lib/api";
+import { ApiError, apiFetch, getPublicApiBase } from "@/lib/api";
 import { DocumentWorkspace } from "@/components/workspace/document-workspace";
 import type { DocumentItem } from "@/types/api";
 import type { ClauseItem, DocumentPageData } from "@/types/workspace";
@@ -51,7 +51,7 @@ export default async function DocumentDetailPage({
     throw err;
   }
 
-  const publicApiBase = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
+  const publicApiBase = getPublicApiBase();
   const viewerUrl = `${publicApiBase}${signed.url}`;
 
   return (

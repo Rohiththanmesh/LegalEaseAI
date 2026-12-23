@@ -14,7 +14,7 @@ from app.db.session import get_db
 from app.schemas.phase4 import DeadlineCreateRequest, DeadlineOut, DeadlineUpdateRequest
 from app.services.deadlines.calculator import compute_relative_date
 from app.services.deadlines.ics import generate_ics_bytes
-from app.workers.dispatcher import dispatch_extract_deadlines
+from app.workers.dispatcher import dispatch_extract_deadlines_async, should_run_sync
 
 router = APIRouter(prefix="/deadlines", tags=["Deadlines & Reminders"])
 
@@ -208,5 +208,8 @@ async def trigger_deadline_extraction(
     ).scalar_one_or_none()
     if doc is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Document not found.")
-    dispatch_extract_deadlines(str(doc.id))
+    task_result = await dispatch_extract_deadlines_async(str(doc.id))
+    if should_run_sync():
+        count = int(task_result.get("deadline_count", 0)) if isinstance(task_result, dict) else 0
+        return {"status": "completed", "document_id": str(doc.id), "deadline_count": str(count)}
     return {"status": "queued", "document_id": str(doc.id)}

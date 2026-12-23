@@ -1,9 +1,9 @@
+import { serverApiUrl } from "@/lib/api";
+import { authConfig } from "@/lib/auth.config";
 import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 import { z } from "zod";
-
-const INTERNAL_API = process.env.INTERNAL_BACKEND_URL || "http://127.0.0.1:8000";
 
 const credentialsSchema = z.object({
   email: z.string().email(),
@@ -36,7 +36,7 @@ function getTokenExpiryMs(jwtToken: string): number {
 
 async function refreshBackendToken(refreshToken: string): Promise<FastApiAuthResponse | null> {
   try {
-    const res = await fetch(`${INTERNAL_API}/api/v1/auth/refresh`, {
+    const res = await fetch(serverApiUrl("/api/v1/auth/refresh"), {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ refresh_token: refreshToken }),
@@ -60,7 +60,7 @@ const providers = [
       const parsed = credentialsSchema.safeParse(rawCredentials);
       if (!parsed.success) return null;
 
-      const res = await fetch(`${INTERNAL_API}/api/v1/auth/login`, {
+      const res = await fetch(serverApiUrl("/api/v1/auth/login"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(parsed.data),
@@ -89,17 +89,13 @@ const providers = [
 ];
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  trustHost: true,
-  session: { strategy: "jwt" },
-  pages: {
-    signIn: "/login",
-  },
+  ...authConfig,
   providers,
   callbacks: {
     async signIn({ account, user }) {
       if (account?.provider === "google" && account.id_token) {
         try {
-          const res = await fetch(`${INTERNAL_API}/api/v1/auth/google`, {
+          const res = await fetch(serverApiUrl("/api/v1/auth/google"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ id_token: account.id_token }),

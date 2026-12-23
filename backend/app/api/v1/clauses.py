@@ -10,7 +10,7 @@ from app.api.deps import get_current_user
 from app.db.models import Clause, ClauseTag, Document, DocumentStatus, RiskLevel, User
 from app.db.session import get_db
 from app.schemas.phase2 import AnalyzeTriggerResponse, ClauseOut
-from app.workers.dispatcher import dispatch_analyze
+from app.workers.dispatcher import dispatch_analyze_async, should_run_sync
 
 router = APIRouter(prefix="/documents", tags=["Clauses"])
 
@@ -98,7 +98,18 @@ async def trigger_clause_analysis(
     doc.status_message = "Re-running clause segmentation and plain-language analysis"
     await db.commit()
 
-    dispatch_analyze(str(doc.id))
+    task_result = await dispatch_analyze_async(str(doc.id))
+    await db.refresh(doc)
+    if should_run_sync():
+        clause_count = int(task_result.get("clause_count", 0)) if isinstance(task_result, dict) else 0
+        llm_used = bool(task_result.get("llm_used", False)) if isinstance(task_result, dict) else False
+        return AnalyzeTriggerResponse(
+            document_id=doc.id,
+            status=doc.status.value,
+            clause_count=clause_count,
+            llm_analyzed=llm_used,
+            message=doc.status_message or "Clause analysis completed.",
+        )
     return AnalyzeTriggerResponse(
         document_id=doc.id,
         status=doc.status.value,
