@@ -1,0 +1,106 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  backend:
+    name: Backend (Python 3.12)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    env:
+      APP_ENV: test
+      DEV_LOCAL_MODE: "true"
+      STORAGE_BACKEND: local
+      LOCAL_STORAGE_DIR: /tmp/legalease_ci_storage
+      TASK_RUNNER: inline
+      DATABASE_URL: sqlite+aiosqlite:///./ci_test.db
+      DATABASE_SYNC_URL: sqlite:///./ci_test.db
+      JWT_SECRET_KEY: ci-only-non-production-secret-key-0123456789
+      ENCRYPTION_MASTER_KEY: MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install backend dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt aiosqlite pytest pytest-asyncio pyyaml
+
+      - name: Run Python syntax check
+        run: python -m compileall -q app tests eval scripts alembic
+
+      - name: Verify FastAPI startup & OpenAPI routes
+        env:
+          PYTHONPATH: .
+        run: |
+          python -c "from app.main import app; oas = app.openapi(); assert len(oas['paths']) >= 25, len(oas['paths']); print('OpenAPI paths verified:', len(oas['paths']))"
+
+      - name: Run backend unit tests
+        env:
+          PYTHONPATH: .
+        run: pytest tests/unit -v
+
+      - name: Run offline retrieval benchmark
+        env:
+          PYTHONPATH: .
+        run: python eval/evaluate.py --offline --top-k 3
+
+      - name: Validate deployment configs (vercel.json & render.yaml)
+        working-directory: .
+        run: |
+          python -c "import json, yaml; json.load(open('vercel.json', encoding='utf-8')); yaml.safe_load(open('render.yaml', encoding='utf-8')); print('Deployment configs valid')"
+
+  frontend:
+    name: Frontend (Next.js)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    env:
+      NEXT_TELEMETRY_DISABLED: "1"
+      AUTH_SECRET: ci-only-non-production-auth-secret-0123456789
+      AUTH_TRUST_HOST: "true"
+      NEXT_PUBLIC_API_URL: http://127.0.0.1:8000
+      INTERNAL_BACKEND_URL: http://127.0.0.1:8000
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: ESLint check
+        run: npm run lint
+
+      - name: Production build
+        run: npm run build

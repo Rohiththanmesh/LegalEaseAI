@@ -186,8 +186,11 @@ class Settings(BaseSettings):
     @property
     def _raw_database_url(self) -> str:
         default_pg = "postgresql+asyncpg://legalease:legalease_dev_password@postgres:5432/legalease"
+        default_sync = "postgresql://legalease:legalease_dev_password@postgres:5432/legalease"
         if self.database_url != default_pg:
             return self.database_url
+        if self.database_sync_url != default_sync:
+            return self.database_sync_url
         # Support Vercel Postgres / Neon / Supabase env var fallbacks
         return (
             os.environ.get("POSTGRES_URL")

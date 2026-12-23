@@ -120,7 +120,7 @@ class LocalEncryptedStorageService(BaseStorageService):
     """Encrypted local filesystem backend (/tmp on Vercel, ./local_storage in local dev)."""
 
     def __init__(self, base_dir: str | None = None) -> None:
-        raw_dir = base_dir or get_settings().local_storage_dir
+        raw_dir = base_dir or get_settings().effective_local_storage_dir
         self.base_dir = Path(raw_dir).resolve()
         self.base_dir.mkdir(parents=True, exist_ok=True)
 
@@ -176,5 +176,5 @@ def verify_file_signature(
 def get_storage_service() -> BaseStorageService:
     settings = get_settings()
     if settings.storage_backend == "local" or settings.dev_local_mode:
-        return LocalEncryptedStorageService(settings.local_storage_dir)
+        return LocalEncryptedStorageService(settings.effective_local_storage_dir)
     return StorageService()
