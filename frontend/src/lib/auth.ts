@@ -3,7 +3,8 @@ import Credentials from "next-auth/providers/credentials";
 import Google from "next-auth/providers/google";
 import { z } from "zod";
 
-const INTERNAL_API = process.env.INTERNAL_BACKEND_URL || "http://127.0.0.1:8000";
+const INTERNAL_API =
+  process.env.INTERNAL_BACKEND_URL || process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000";
 
 const credentialsSchema = z.object({
   email: z.string().email(),

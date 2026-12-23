@@ -1,0 +1,138 @@
+# Render Blueprint for LegalEaseAI Backend (FastAPI + PostgreSQL/pgvector + Redis + Worker)
+# Docs: https://render.com/docs/blueprint-spec
+# Deploy the Next.js frontend separately on Vercel (Root Directory: frontend).
+
+services:
+  - type: web
+    name: legalease-api
+    runtime: docker
+    dockerfilePath: ./infra/docker/backend.Dockerfile
+    dockerContext: .
+    plan: starter
+    healthCheckPath: /healthz
+    dockerCommand: >
+      sh -c "alembic upgrade head &&
+             uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000}"
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEV_LOCAL_MODE
+        value: "false"
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: TASK_RUNNER
+        value: celery
+      - key: JWT_SECRET_KEY
+        generateValue: true
+      - key: ENCRYPTION_MASTER_KEY
+        sync: false # 32-byte URL-safe base64 key
+      - key: DATABASE_URL
+        sync: false # postgresql+asyncpg://... (same Postgres with asyncpg driver)
+      - key: DATABASE_SYNC_URL
+        fromDatabase:
+          name: legalease-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: legalease-redis
+          property: connectionString
+      - key: CELERY_BROKER_URL
+        fromService:
+          type: redis
+          name: legalease-redis
+          property: connectionString
+      - key: CELERY_RESULT_BACKEND
+        fromService:
+          type: redis
+          name: legalease-redis
+          property: connectionString
+      - key: FRONTEND_URL
+        sync: false # e.g. https://legalease-ai.vercel.app
+      - key: CORS_ORIGINS
+        sync: false # e.g. https://legalease-ai.vercel.app
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: S3_ENDPOINT_URL
+        sync: false # e.g. Cloudflare R2 / AWS S3 endpoint
+      - key: S3_PUBLIC_ENDPOINT_URL
+        sync: false
+      - key: S3_ACCESS_KEY
+        sync: false
+      - key: S3_SECRET_KEY
+        sync: false
+      - key: S3_BUCKET_NAME
+        value: legalease-documents
+      - key: S3_USE_SSL
+        value: "true"
+
+  - type: worker
+    name: legalease-worker
+    runtime: docker
+    dockerfilePath: ./infra/docker/backend.Dockerfile
+    dockerContext: .
+    plan: starter
+    dockerCommand: celery -A app.workers.celery_app worker --loglevel=info --concurrency=2
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: DEV_LOCAL_MODE
+        value: "false"
+      - key: STORAGE_BACKEND
+        value: s3
+      - key: TASK_RUNNER
+        value: celery
+      - key: JWT_SECRET_KEY
+        fromService:
+          type: web
+          name: legalease-api
+          envVarKey: JWT_SECRET_KEY
+      - key: ENCRYPTION_MASTER_KEY
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_SYNC_URL
+        fromDatabase:
+          name: legalease-db
+          property: connectionString
+      - key: REDIS_URL
+        fromService:
+          type: redis
+          name: legalease-redis
+          property: connectionString
+      - key: CELERY_BROKER_URL
+        fromService:
+          type: redis
+          name: legalease-redis
+          property: connectionString
+      - key: CELERY_RESULT_BACKEND
+        fromService:
+          type: redis
+          name: legalease-redis
+          property: connectionString
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GEMINI_MODEL
+        value: gemini-3.5-flash-lite
+      - key: S3_ENDPOINT_URL
+        sync: false
+      - key: S3_ACCESS_KEY
+        sync: false
+      - key: S3_SECRET_KEY
+        sync: false
+      - key: S3_BUCKET_NAME
+        value: legalease-documents
+      - key: S3_USE_SSL
+        value: "true"
+
+  - type: redis
+    name: legalease-redis
+    plan: starter
+    maxmemoryPolicy: allkeys-lru
+
+databases:
+  - name: legalease-db
+    plan: basic-256mb
+    postgresMajorVersion: "16"

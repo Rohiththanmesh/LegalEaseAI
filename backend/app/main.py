@@ -34,6 +34,16 @@ async def lifespan(app: FastAPI):
         settings.storage_backend,
         settings.task_runner,
     )
+    if settings.app_env.lower() == "production":
+        insecure = []
+        if "change-me" in settings.jwt_secret_key or "replace-with" in settings.jwt_secret_key or "local-dev" in settings.jwt_secret_key:
+            insecure.append("JWT_SECRET_KEY")
+        if settings.encryption_master_key.startswith("MDEyMzQ1") or "REPLACE_WITH" in settings.encryption_master_key:
+            insecure.append("ENCRYPTION_MASTER_KEY")
+        if insecure:
+            raise RuntimeError(
+                f"Refusing to start in production with insecure default secret(s): {', '.join(insecure)}"
+            )
     if settings.is_sqlite or settings.dev_local_mode:
         Base.metadata.create_all(bind=sync_engine)
     try:
